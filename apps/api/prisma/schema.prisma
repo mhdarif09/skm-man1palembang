@@ -1,0 +1,364 @@
+// SKM MAN 1 Palembang — Prisma schema
+// Provider: MySQL 8 (production) / MariaDB 10.11 (local development)
+//
+// Design principles:
+// - Questionnaire versions are immutable once published (historical reproducibility).
+// - Raw imported values are never overwritten during normalization.
+// - Calculation configurations are versioned; results reference the config used.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider          = "mysql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+// ───────────────────────────── Identity & access ─────────────────────────────
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique // ADMIN | SUPERVISOR | VIEWER
+  description String?
+  users       User[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("roles")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  roleId       String
+  role         Role      @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  username     String    @unique
+  email        String?   @unique
+  fullName     String
+  passwordHash String
+  isActive     Boolean   @default(true)
+  // Bumped on logout / password change → all older session cookies are rejected.
+  sessionVersion Int     @default(0)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  auditLogs               AuditLog[]
+  importBatches           ImportBatch[]
+  validatedConfigurations CalculationConfiguration[]
+  publishedVersions       QuestionnaireVersion[]
+
+  @@index([roleId])
+  @@map("users")
+}
+
+// ───────────────────────────── Survey structure ──────────────────────────────
+
+enum PeriodStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+}
+
+model SurveyPeriod {
+  id                     String               @id @default(cuid())
+  code                   String               @unique // e.g. "2026-GANJIL"
+  name                   String
+  description            String?
+  status                 PeriodStatus         @default(DRAFT)
+  startsAt               DateTime
+  endsAt                 DateTime
+  questionnaireVersionId String
+  questionnaireVersion   QuestionnaireVersion @relation(fields: [questionnaireVersionId], references: [id], onDelete: Restrict)
+  activatedAt            DateTime?
+  closedAt               DateTime?
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
+
+  responses          Response[]
+  calculationResults CalculationResult[]
+
+  @@index([status, startsAt, endsAt])
+  @@map("survey_periods")
+}
+
+enum QuestionnaireStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+model Questionnaire {
+  id          String                 @id @default(cuid())
+  code        String                 @unique // e.g. "PTSP-2026"
+  name        String
+  description String?
+  versions    QuestionnaireVersion[]
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+
+  @@map("questionnaires")
+}
+
+model QuestionnaireVersion {
+  id              String              @id @default(cuid())
+  questionnaireId String
+  questionnaire   Questionnaire       @relation(fields: [questionnaireId], references: [id], onDelete: Cascade)
+  version         Int
+  status          QuestionnaireStatus @default(DRAFT)
+  notes           String?
+  publishedAt     DateTime?
+  publishedById   String?
+  publishedBy     User?               @relation(fields: [publishedById], references: [id], onDelete: SetNull)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  elements  QuestionnaireElement[]
+  periods   SurveyPeriod[]
+  responses Response[]
+
+  @@unique([questionnaireId, version])
+  @@index([status])
+  @@map("questionnaire_versions")
+}
+
+model QuestionnaireElement {
+  id                     String               @id @default(cuid())
+  questionnaireVersionId String
+  questionnaireVersion   QuestionnaireVersion @relation(fields: [questionnaireVersionId], references: [id], onDelete: Cascade)
+  code                   String // e.g. "E1".."E9" or "CUSTOM-1"
+  name                   String // e.g. "Syarat dan Prosedur"
+  description            String?
+  sortOrder              Int                  @default(0)
+  weight                 Float                @default(1) // relative weight in composite indices
+  isOfficialIkMElement   Boolean              @default(false) // marks membership in the official 9-element set
+  questions              Question[]
+
+  @@unique([questionnaireVersionId, code])
+  @@index([questionnaireVersionId, sortOrder])
+  @@map("questionnaire_elements")
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTI_CHOICE
+  TEXT
+  SCALE
+}
+
+enum QuestionDirection {
+  POSITIVE
+  NEGATIVE
+}
+
+model Question {
+  id                     String               @id @default(cuid())
+  questionnaireElementId String
+  element                QuestionnaireElement @relation(fields: [questionnaireElementId], references: [id], onDelete: Cascade)
+  code                   String
+  label                  String // original wording, preserved verbatim
+  helpText               String?
+  type                   QuestionType         @default(SINGLE_CHOICE)
+  direction              QuestionDirection    @default(POSITIVE)
+  isRequired             Boolean              @default(true)
+  isArchived             Boolean              @default(false)
+  sortOrder              Int                  @default(0)
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
+
+  answerOptions   AnswerOption[]
+  responseAnswers ResponseAnswer[]
+
+  @@unique([questionnaireElementId, code])
+  @@index([questionnaireElementId, sortOrder])
+  @@map("questions")
+}
+
+model AnswerOption {
+  id         String   @id @default(cuid())
+  questionId String
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  label      String // original answer wording from source (e.g. "Sangat Puas")
+  score      Int // raw option score BEFORE direction is applied
+  sortOrder  Int      @default(0)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  responseAnswers ResponseAnswer[]
+
+  @@unique([questionId, label])
+  @@index([questionId, sortOrder])
+  @@map("answer_options")
+}
+
+// ───────────────────────────── Responses ─────────────────────────────────────
+
+enum ResponseSource {
+  WEB
+  IMPORT
+}
+
+model Response {
+  id                     String               @id @default(cuid())
+  periodId               String
+  period                 SurveyPeriod         @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  questionnaireVersionId String
+  questionnaireVersion   QuestionnaireVersion @relation(fields: [questionnaireVersionId], references: [id], onDelete: Restrict)
+  submissionRef          String               @unique // opaque public reference, no sequential info
+  source                 ResponseSource       @default(WEB)
+  importBatchId          String?
+  importBatch            ImportBatch?         @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  // Dedupe: hash of (period, questionnaire, answers+feedback). NOT personal data.
+  fingerprintHash        String?
+  // Original submission time: for imports this preserves the spreadsheet timestamp.
+  submittedAt            DateTime
+  createdAt              DateTime             @default(now())
+
+  answers ResponseAnswer[]
+
+  @@index([periodId, submittedAt])
+  @@index([importBatchId])
+  @@index([fingerprintHash, periodId])
+  @@map("responses")
+}
+
+model ResponseAnswer {
+  id             String             @id @default(cuid())
+  responseId     String
+  response       Response           @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  questionId     String
+  question       Question           @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  answerOptionId String?
+  answerOption   AnswerOption?      @relation(fields: [answerOptionId], references: [id], onDelete: SetNull)
+  // Original value exactly as submitted/imported — never rewritten.
+  rawValue       String             @db.Text
+  textValue      String?            @db.Text
+  // Resolved score at write time (after direction). Null for TEXT questions.
+  score          Int?
+  // Direction snapshot at write time, so later config edits never rewrite history.
+  direction      QuestionDirection?
+  createdAt      DateTime           @default(now())
+
+  @@unique([responseId, questionId])
+  @@index([questionId])
+  @@index([answerOptionId])
+  @@map("response_answers")
+}
+
+// ───────────────────────────── Calculations ──────────────────────────────────
+
+enum CalculationStatus {
+  DRAFT
+  VALIDATED
+  OFFICIAL
+  RETIRED
+}
+
+enum CalculationKind {
+  OFFICIAL_IKM
+  INTERNAL_INDEX
+  DESCRIPTIVE
+}
+
+model CalculationConfiguration {
+  id                  String            @id @default(cuid())
+  code                String // e.g. "SKM-9ELEM-2014"
+  name                String
+  version             Int
+  kind                CalculationKind
+  status              CalculationStatus @default(DRAFT)
+  // Methodology parameters — all values must come from verified regulation.
+  multiplier          Float?
+  categoryBounds      Json? // [{grade:"A",min:88.31}, ...]
+  weights             Json? // element code -> weight
+  missingAnswerPolicy String            @default("EXCLUDE_RESPONSE") // EXCLUDE_RESPONSE | EXCLUDE_QUESTION
+  eligibilityRule     Json? // what makes a period valid for this config
+  regulationRef       String? // citation of the official document
+  methodologyNotes    String?
+  validatedById       String?
+  validatedBy         User?             @relation(fields: [validatedById], references: [id], onDelete: SetNull)
+  validatedAt         DateTime?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  results CalculationResult[]
+
+  @@unique([code, version])
+  @@index([status, kind])
+  @@map("calculation_configurations")
+}
+
+model CalculationResult {
+  id                   String                   @id @default(cuid())
+  periodId             String
+  period               SurveyPeriod             @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  configurationId      String
+  configuration        CalculationConfiguration @relation(fields: [configurationId], references: [id], onDelete: Restrict)
+  kind                 CalculationKind
+  value                Float
+  grade                String?
+  respondentCount      Int
+  validRespondentCount Int
+  payload              Json? // per-element / per-question breakdown for auditability
+  computedAt           DateTime                 @default(now())
+
+  @@unique([periodId, configurationId, kind])
+  @@index([periodId, kind])
+  @@map("calculation_results")
+}
+
+// ───────────────────────────── Import & audit ────────────────────────────────
+
+enum ImportStatus {
+  DRY_RUN
+  COMMITTED
+  ROLLED_BACK
+  FAILED
+}
+
+model ImportBatch {
+  id               String       @id @default(cuid())
+  filename         String
+  fileHash         String // sha256 of the uploaded workbook — duplicate-upload guard
+  sheetName        String
+  sourceLabel      String? // original workbook title
+  status           ImportStatus @default(DRY_RUN)
+  rowTotal         Int          @default(0)
+  importedCount    Int          @default(0)
+  skippedDuplicate Int          @default(0)
+  rejectedCount    Int          @default(0)
+  report           Json? // per-row validation results
+  performedById    String?
+  performedBy      User?        @relation(fields: [performedById], references: [id], onDelete: SetNull)
+  createdAt        DateTime     @default(now())
+  committedAt      DateTime?
+  rolledBackAt     DateTime?
+
+  responses Response[]
+  auditLogs AuditLog[]
+
+  @@index([status, createdAt])
+  @@map("import_batches")
+}
+
+model AuditLog {
+  id            String       @id @default(cuid())
+  userId        String?
+  user          User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action        String // e.g. AUTH_LOGIN, QUESTION_UPDATE, PERIOD_ACTIVATE, EXPORT, IMPORT_COMMIT
+  entityType    String?
+  entityId      String?
+  metadata      Json? // before/after snapshots, export filters — never passwords
+  ip            String?
+  userAgent     String?
+  importBatchId String?
+  importBatch   ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  createdAt     DateTime     @default(now())
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
