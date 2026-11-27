@@ -47,7 +47,7 @@ export function AdminLayout() {
   }
 
   return (
-    <div className="flex min-h-screen bg-surface">
+    <div className="flex min-h-dvh bg-surface">
       <aside className="hidden w-60 shrink-0 flex-col border-r border-line bg-white lg:flex">
         <div className="border-b border-line px-5 py-4">
           <Link to="/" className="text-sm font-semibold text-primary">
@@ -95,14 +95,14 @@ export function AdminLayout() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-line bg-white px-4 py-3 lg:hidden">
-          <Link to="/" className="text-sm font-semibold text-primary">
+        <header className="flex items-center justify-between gap-3 border-b border-line bg-white px-4 py-3 lg:hidden">
+          <Link to="/" className="min-w-0 truncate text-sm font-semibold text-primary">
             SKM MAN 1 Palembang
           </Link>
           <button
             type="button"
             onClick={handleLogout}
-            className="flex items-center gap-1.5 text-sm text-muted"
+            className="flex shrink-0 items-center gap-1.5 text-sm text-muted"
           >
             <LogOut aria-hidden="true" className="size-4" />
             Keluar
@@ -131,8 +131,8 @@ export function AdminLayout() {
           ))}
         </nav>
 
-        <main className="flex-1 px-4 py-6 lg:px-8">
-          <div className="mx-auto w-full max-w-6xl">
+        <main className="flex-1 px-4 py-5 sm:py-6 lg:px-8">
+          <div className="mx-auto w-full min-w-0 max-w-6xl">
             <Outlet />
           </div>
         </main>

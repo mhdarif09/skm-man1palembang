@@ -11,9 +11,10 @@ export async function previewImport(file) {
 }
 
 /** Transactionally import the workbook → creates ImportBatch + Responses. */
-export async function commitImport(file) {
+export async function commitImport({ file, bootstrap = false }) {
   const form = new FormData();
   form.append('file', file);
+  if (bootstrap) form.append('bootstrap', 'true');
   return postRequest('/admin/imports/commit', form);
 }
 

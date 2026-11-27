@@ -23,15 +23,17 @@ export default function SurveyConfirmationPage() {
   }
 
   return (
-    <div className="container-page max-w-2xl py-12">
+    <div className="container-page max-w-2xl py-8 sm:py-12">
       <Card>
-        <CardBody className="flex flex-col items-center gap-4 px-6 py-10 text-center">
+        <CardBody className="flex flex-col items-center gap-4 px-4 py-8 text-center sm:px-6 sm:py-10">
           <span className="flex size-14 items-center justify-center rounded-full bg-soft text-primary">
             <CheckCircle2 aria-hidden="true" className="size-7" />
           </span>
 
           <div>
-            <h1 className="text-xl font-semibold text-ink">Terima kasih, jawaban Anda terkirim</h1>
+            <h1 className="text-lg font-semibold text-ink sm:text-xl">
+              Terima kasih, jawaban Anda terkirim
+            </h1>
             <p className="mt-1.5 text-sm text-muted">
               Survei kepuasan masyarakat telah kami terima. Jawaban Anda digunakan untuk perbaikan
               layanan di MAN 1 Palembang.
@@ -40,8 +42,10 @@ export default function SurveyConfirmationPage() {
 
           <div className="w-full rounded-md border border-line bg-surface px-4 py-3">
             <p className="text-xs uppercase tracking-wide text-muted">Nomor referensi</p>
-            <div className="mt-1 flex items-center justify-center gap-2">
-              <code className="text-base font-semibold text-ink">{state.submissionRef}</code>
+            <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+              <code className="break-all text-base font-semibold text-ink">
+                {state.submissionRef}
+              </code>
               <Button
                 variant="ghost"
                 size="sm"
@@ -64,16 +68,16 @@ export default function SurveyConfirmationPage() {
             pribadi Anda.
           </p>
 
-          <div className="mt-2 flex gap-2">
+          <div className="mt-2 flex w-full flex-col gap-2 sm:flex-row sm:justify-center">
             <Link
               to="/"
-              className="inline-flex h-11 items-center rounded-md border border-line bg-white px-4 text-sm font-medium text-primary hover:bg-surface"
+              className="inline-flex h-11 w-full items-center justify-center rounded-md border border-line bg-white px-4 text-sm font-medium text-primary hover:bg-surface sm:w-auto"
             >
               Kembali ke beranda
             </Link>
             <Link
               to="/dashboard"
-              className="inline-flex h-11 items-center rounded-md bg-primary px-4 text-sm font-medium text-white hover:bg-primary-2"
+              className="inline-flex h-11 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-white hover:bg-primary-2 sm:w-auto"
             >
               Lihat dashboard publik
             </Link>

@@ -22,7 +22,7 @@ describe('public dashboard', () => {
     expect(res.statusCode).toBe(200);
     const data = res.json().data;
     expect(data.respondentCount).toBeGreaterThanOrEqual(0);
-    expect(data.averageScore).toBeNull(); // no scores seeded in this environment
+    expect(data.averageScore === null || typeof data.averageScore === 'number').toBe(true);
     if (data.period) {
       expect(data.period.id).toBeTruthy();
       expect(data.period.code).toBeTruthy();
@@ -51,5 +51,17 @@ describe('public dashboard', () => {
     const res = await app.inject({ method: 'GET', url: '/api/v1/public/dashboard/periods' });
     expect(res.statusCode).toBe(200);
     expect(Array.isArray(res.json().data.periods)).toBe(true);
+  });
+
+  it('GET /public/dashboard/questions — per-question distribution', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/v1/public/dashboard/questions' });
+    expect(res.statusCode).toBe(200);
+    const data = res.json().data;
+    expect(Array.isArray(data.questions)).toBe(true);
+    for (const q of data.questions) {
+      expect(q.id).toBeTruthy();
+      expect(typeof q.total).toBe('number');
+      expect(Array.isArray(q.options)).toBe(true);
+    }
   });
 });

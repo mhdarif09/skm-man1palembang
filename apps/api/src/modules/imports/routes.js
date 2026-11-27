@@ -64,8 +64,12 @@ export async function registerImportRoutes(app) {
       requireAuth(request);
       requireRole('ADMIN')(request);
       const file = await uploadFile(request);
-      const { periodId } = request.body ?? {};
-      const batch = await commitImport({ file, periodId }, request.user.id, request);
+      const fields = file.fields ?? {};
+      const fieldVal = (v) => (v && typeof v === 'object' && 'value' in v ? v.value : v);
+      const periodId = fieldVal(fields.periodId) || request.query?.periodId || null;
+      const bootstrap =
+        String(fieldVal(fields.bootstrap) ?? request.query?.bootstrap ?? '').toLowerCase() === 'true';
+      const batch = await commitImport({ file, periodId, bootstrap }, request.user.id, request);
       return ok(batch);
     },
   );

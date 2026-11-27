@@ -131,7 +131,7 @@ async function parseWorkbook(buffer, filename) {
           }
         }
       } else if (value) {
-        answers.push({ index: i, header: h.header, value });
+        answers.push({ index: h.index, header: h.header, value });
       }
     });
     return { rowNumber: r.rowNumber, submittedAt, answers, errors };
@@ -166,7 +166,12 @@ async function loadVersionWithQuestions(versionId) {
       questionnaire: { select: { id: true, code: true, name: true } },
       elements: {
         orderBy: { sortOrder: 'asc' },
-        include: { questions: { orderBy: { sortOrder: 'asc' } } },
+        include: {
+          questions: {
+            orderBy: { sortOrder: 'asc' },
+            include: { answerOptions: { orderBy: { sortOrder: 'asc' } } },
+          },
+        },
       },
     },
   });
@@ -201,7 +206,13 @@ function inferType(header, isTimestamp, isFeedback) {
 }
 
 /** Load columns with their matched question (may be null when version is PUBLISHED). */
-async function mapColumnsToQuestions({ version, headers, tsIndex, createForDraft = false }) {
+async function mapColumnsToQuestions({
+  version,
+  headers,
+  tsIndex,
+  parsedRows = [],
+  createForDraft = false,
+}) {
   const questionMap = buildQuestionMap(version);
   const mapped = headers.map((h, i) => {
     const isTimestamp = i === tsIndex;
@@ -225,7 +236,6 @@ async function mapColumnsToQuestions({ version, headers, tsIndex, createForDraft
       data: { questionnaireVersionId: version.id, code: 'IMPORT', name: 'Dari Impor Excel' },
     }));
 
-  const created = new Map();
   for (const m of creatable) {
     let code = null;
     for (let n = 1; code === null; n += 1) {
@@ -234,6 +244,8 @@ async function mapColumnsToQuestions({ version, headers, tsIndex, createForDraft
         .then((q) => (q ? null : `Q${n}`));
     }
     const type = inferType(m.header, m.isTimestamp, false);
+    const optionLabels = type === 'SINGLE_CHOICE' ? inferOptionsFromRows(parsedRows, m.index) : [];
+    const optionData = defaultOptionScores(optionLabels);
     const question = await prisma.question.create({
       data: {
         questionnaireElementId: element.id,
@@ -242,14 +254,63 @@ async function mapColumnsToQuestions({ version, headers, tsIndex, createForDraft
         type,
         direction: 'POSITIVE',
         isRequired: true,
+        ...(optionData.length > 0
+          ? {
+              answerOptions: {
+                create: optionData.map((o, idx) => ({
+                  label: o.label,
+                  score: o.score,
+                  sortOrder: idx,
+                })),
+              },
+            }
+          : {}),
       },
       include: { answerOptions: { orderBy: { sortOrder: 'asc' } } },
     });
-    created.set(m.index, question);
     m.question = question;
     m.created = true;
   }
   return mapped;
+}
+
+/** Collect distinct answer values for a column, in order of first appearance. */
+function inferOptionsFromRows(parsedRows, columnIndex) {
+  const seen = new Set();
+  const values = [];
+  for (const row of parsedRows) {
+    const ans = row.answers.find((a) => a.index === columnIndex);
+    if (!ans) continue;
+    for (const part of ans.value.split(',').map((v) => v.trim()).filter(Boolean)) {
+      const key = normalizeText(part);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      values.push(part);
+    }
+  }
+  return values;
+}
+
+/** Default ordinal scores for common satisfaction labels; otherwise N..1 by first appearance. Not official IKM — admin may adjust. */
+function defaultOptionScores(labels) {
+  const rank = (label) => {
+    const n = normalizeText(label);
+    if (/sangat tidak|tidak puas|tidak baik|tidak setuju/.test(n)) return 1;
+    if (/kurang/.test(n)) return 2;
+    if (/cukup/.test(n)) return 3;
+    if (/^puas$|^baik$|^setuju$/.test(n)) return 3;
+    if (/sangat puas|sangat baik|sangat setuju/.test(n)) return 4;
+    return null;
+  };
+  const known = labels.map(rank);
+  const allKnown = known.every((v) => v !== null);
+  if (allKnown) {
+    // Compress to consecutive integers preserving order (e.g. 4,3,1 -> 3,2,1).
+    const unique = [...new Set(known)].sort((a, b) => a - b);
+    const remap = new Map(unique.map((v, i) => [v, i + 1]));
+    return labels.map((label, i) => ({ label, score: remap.get(known[i]) }));
+  }
+  return labels.map((label, i) => ({ label, score: labels.length - i }));
 }
 
 /** Fingerprint a row's answers (same scheme as public submission dedupe). */
@@ -289,19 +350,32 @@ function buildRowAnswers(parsedRows, columns) {
         continue;
       }
       const optionMap = buildOptionMap(question);
-      const optionIds = ans.value
+      const selectedOptions = ans.value
         .split(',')
         .map((v) => v.trim())
         .filter(Boolean)
-        .map((v) => optionMap.get(normalizeText(v))?.id)
+        .map((v) => optionMap.get(normalizeText(v)))
         .filter(Boolean);
+      const optionIds = selectedOptions.map((o) => o.id);
+      let score = null;
+      if (selectedOptions.length > 0) {
+        const raw = selectedOptions.reduce((sum, o) => sum + (o.score ?? 0), 0) / selectedOptions.length;
+        if (question.direction === 'NEGATIVE') {
+          const scores = (question.answerOptions ?? []).map((o) => o.score);
+          const min = Math.min(...scores);
+          const max = Math.max(...scores);
+          score = Math.round((max + min - raw) * 100) / 100;
+        } else {
+          score = Math.round(raw * 100) / 100;
+        }
+      }
       answers.push({
         questionId: question.id,
         answerOptionId:
           question.type === 'SINGLE_CHOICE' && optionIds.length === 1 ? optionIds[0] : null,
         rawValue: ans.value,
         textValue: null,
-        score: null,
+        score,
         direction: question.direction,
         optionIds,
       });
@@ -316,6 +390,98 @@ function buildRowAnswers(parsedRows, columns) {
   });
 }
 
+async function bootstrapFromWorkbook(parsed, userId) {
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const baseCode = `IMP-${stamp}`;
+  let qCode = baseCode;
+  for (let n = 1; await prisma.questionnaire.findUnique({ where: { code: qCode } }); n += 1) {
+    qCode = `${baseCode}-${n}`;
+  }
+
+  const title =
+    parsed.file?.title ||
+    parsed.file?.name?.replace(/\.xlsx?$/i, '') ||
+    'Kuesioner Impor Excel';
+
+  const questionnaire = await prisma.questionnaire.create({
+    data: { code: qCode, name: title.slice(0, 191) },
+  });
+  const version = await prisma.questionnaireVersion.create({
+    data: { questionnaireId: questionnaire.id, version: 1, status: 'DRAFT' },
+  });
+  const element = await prisma.questionnaireElement.create({
+    data: {
+      questionnaireVersionId: version.id,
+      code: 'U1',
+      name: 'Unsur Layanan',
+      sortOrder: 0,
+    },
+  });
+
+  const headers = parsed.headers;
+  const tsIndex = parsed.tsIndex;
+  let qNum = 0;
+  for (let i = 0; i < headers.length; i += 1) {
+    if (i === tsIndex) continue;
+    const h = headers[i];
+    qNum += 1;
+    const type = inferType(h.header, false, FEEDBACK_RE.test(h.normalized));
+    const optionLabels = type === 'SINGLE_CHOICE' ? inferOptionsFromRows(parsed.rows, h.index) : [];
+    const optionData = defaultOptionScores(optionLabels);
+    await prisma.question.create({
+      data: {
+        questionnaireElementId: element.id,
+        code: `Q${qNum}`,
+        label: h.header,
+        type,
+        direction: 'POSITIVE',
+        isRequired: type !== 'TEXT',
+        sortOrder: qNum - 1,
+        ...(optionData.length > 0
+          ? {
+              answerOptions: {
+                create: optionData.map((o, idx) => ({
+                  label: o.label,
+                  score: o.score,
+                  sortOrder: idx,
+                })),
+              },
+            }
+          : {}),
+      },
+    });
+  }
+
+  await prisma.questionnaireVersion.update({
+    where: { id: version.id },
+    data: { status: 'PUBLISHED', publishedAt: new Date(), publishedById: userId ?? null },
+  });
+
+  const dates = parsed.rows.map((r) => r.submittedAt).filter((d) => d instanceof Date && !Number.isNaN(d.getTime()));
+  const minDate = dates.length ? new Date(Math.min(...dates.map((d) => d.getTime()))) : new Date();
+  const maxDate = dates.length ? new Date(Math.max(...dates.map((d) => d.getTime()))) : new Date();
+  const startsAt = new Date(minDate.getTime() - 24 * 3600 * 1000);
+  const endsAt = new Date(maxDate.getTime() + 24 * 3600 * 1000);
+
+  let pCode = `PERIODE-${stamp}`;
+  for (let n = 1; await prisma.surveyPeriod.findUnique({ where: { code: pCode } }); n += 1) {
+    pCode = `PERIODE-${stamp}-${n}`;
+  }
+  const period = await prisma.surveyPeriod.create({
+    data: {
+      code: pCode,
+      name: `Periode ${title.slice(0, 160)}`,
+      status: 'ACTIVE',
+      startsAt,
+      endsAt,
+      questionnaireVersionId: version.id,
+      activatedAt: new Date(),
+    },
+  });
+
+  return { questionnaire, version, period };
+}
+
 // ── Preview / commit ───────────────────────────────────────────────────────
 
 export async function previewImport(file) {
@@ -328,9 +494,48 @@ export async function previewImport(file) {
   });
   const version = period ? await loadVersionWithQuestions(period.questionnaireVersionId) : null;
 
-  const columns = version
-    ? await mapColumnsToQuestions({ version, headers: parsed.headers, tsIndex: parsed.tsIndex })
-    : [];
+  let columns;
+  let bootstrap = false;
+  if (version) {
+    columns = await mapColumnsToQuestions({
+      version,
+      headers: parsed.headers,
+      tsIndex: parsed.tsIndex,
+      parsedRows: parsed.rows,
+    });
+  } else {
+    bootstrap = true;
+    let qNum = 0;
+    columns = parsed.headers.map((h, i) => {
+      const isTimestamp = i === parsed.tsIndex;
+      if (isTimestamp) {
+        return { header: h.header, normalized: h.normalized, index: h.index, isTimestamp: true, question: null };
+      }
+      qNum += 1;
+      const type = inferType(h.header, false, FEEDBACK_RE.test(h.normalized));
+      const optionLabels = type === 'SINGLE_CHOICE' ? inferOptionsFromRows(parsed.rows, h.index) : [];
+      return {
+        header: h.header,
+        normalized: h.normalized,
+        index: h.index,
+        isTimestamp: false,
+        willCreate: true,
+        question: {
+          id: null,
+          code: `Q${qNum}`,
+          label: h.header,
+          type,
+          direction: 'POSITIVE',
+          answerOptions: defaultOptionScores(optionLabels).map((o, idx) => ({
+            id: null,
+            label: o.label,
+            score: o.score,
+            sortOrder: idx,
+          })),
+        },
+      };
+    });
+  }
 
   const rows = buildRowAnswers(parsed.rows, columns);
   const invalidRows = rows.filter((r) => r.errors.length > 0).length;
@@ -342,6 +547,7 @@ export async function previewImport(file) {
     headers: parsed.headers,
     period,
     version: version ? { id: version.id, version: version.version, status: version.status } : null,
+    bootstrap,
     mappedQuestions: columns,
     rows,
     rowTotal: rows.length,
@@ -350,18 +556,25 @@ export async function previewImport(file) {
   };
 }
 
-export async function commitImport({ file, periodId }, userId, request) {
+export async function commitImport({ file, periodId, bootstrap = false }, userId, request) {
   const buf = Buffer.isBuffer(file.buffer) ? file.buffer : await file.toBuffer();
   const parsed = await parseWorkbook(buf, file.filename);
 
-  const period = periodId
+  let period = periodId
     ? await prisma.surveyPeriod.findUnique({ where: { id: periodId } })
     : await prisma.surveyPeriod.findFirst({ where: { status: 'ACTIVE' } });
-  if (!period)
-    throw AppError.badRequest(
-      'PERIOD_REQUIRED',
-      'Tidak ada periode survei aktif — buat dan aktifkan periode terlebih dahulu.',
-    );
+
+  let bootstrapped = null;
+  if (!period) {
+    if (!bootstrap) {
+      throw AppError.badRequest(
+        'PERIOD_REQUIRED',
+        'Tidak ada periode survei aktif. Aktifkan bootstrap untuk membuat kuesioner, periode, dan soal otomatis dari file Excel.',
+      );
+    }
+    bootstrapped = await bootstrapFromWorkbook(parsed, userId);
+    period = bootstrapped.period;
+  }
   if (period.status !== 'ACTIVE') {
     throw AppError.badRequest('PERIOD_NOT_ACTIVE', 'Periode survei tidak aktif');
   }
@@ -371,7 +584,8 @@ export async function commitImport({ file, periodId }, userId, request) {
     version,
     headers: parsed.headers,
     tsIndex: parsed.tsIndex,
-    createForDraft: true,
+    parsedRows: parsed.rows,
+    createForDraft: !bootstrapped,
   });
   const rows = buildRowAnswers(parsed.rows, columns);
 
@@ -392,9 +606,10 @@ export async function commitImport({ file, periodId }, userId, request) {
           mappedQuestions: columns.map((c) => ({
             header: c.header,
             questionId: c.question?.id ?? null,
-            created: c.created === true,
+            created: c.created === true || c.willCreate === true,
           })),
           periodId: period.id,
+          bootstrapped: !!bootstrapped,
           importedRows: rows.length,
         },
         performedById: userId,
@@ -469,11 +684,22 @@ export async function commitImport({ file, periodId }, userId, request) {
       rowTotal: result.rowTotal,
       importedCount: result.importedCount,
       skippedDuplicate: result.skippedDuplicate,
+      bootstrapped: !!bootstrapped,
     },
     request,
   });
 
-  return result;
+  return {
+    ...result,
+    bootstrapped: bootstrapped
+      ? {
+          questionnaireId: bootstrapped.questionnaire.id,
+          versionId: bootstrapped.version.id,
+          periodId: bootstrapped.period.id,
+          periodCode: bootstrapped.period.code,
+        }
+      : null,
+  };
 }
 
 export async function rollbackImport(id, userId, request) {

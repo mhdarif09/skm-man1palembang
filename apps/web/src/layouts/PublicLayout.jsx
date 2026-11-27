@@ -14,7 +14,7 @@ export function PublicLayout() {
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="flex min-h-screen flex-col bg-page">
+    <div className="flex min-h-dvh flex-col bg-page">
       <a
         href="#konten"
         className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-primary focus:px-3 focus:py-2 focus:text-white"
@@ -23,14 +23,22 @@ export function PublicLayout() {
       </a>
 
       <header className="border-b border-line bg-white">
-        <div className="container-page flex h-16 items-center justify-between gap-4">
-          <Link to="/" className="flex items-center gap-3" onClick={() => setOpen(false)}>
-            <span className="flex size-9 items-center justify-center rounded-md bg-primary text-white">
+        <div className="container-page flex h-16 items-center justify-between gap-2 sm:gap-4">
+          <Link
+            to="/"
+            className="flex min-w-0 items-center gap-2 sm:gap-3"
+            onClick={() => setOpen(false)}
+          >
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary text-white">
               <GraduationCap aria-hidden="true" className="size-5" />
             </span>
-            <span className="leading-tight">
-              <span className="block text-sm font-semibold text-primary">MAN 1 Palembang</span>
-              <span className="block text-xs text-muted">Sistem Survei Kepuasan Masyarakat</span>
+            <span className="min-w-0 leading-tight">
+              <span className="block truncate text-sm font-semibold text-primary">
+                MAN 1 Palembang
+              </span>
+              <span className="block truncate text-xs text-muted">
+                Sistem Survei Kepuasan Masyarakat
+              </span>
             </span>
           </Link>
 

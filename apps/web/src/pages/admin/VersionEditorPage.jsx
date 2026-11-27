@@ -206,7 +206,7 @@ export default function VersionEditorPage() {
         <div className="flex flex-col gap-4">
           {tree.elements.map((el) => (
             <Card key={el.id}>
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-base font-semibold text-ink">{el.name}</h2>
@@ -219,7 +219,7 @@ export default function VersionEditorPage() {
                   </p>
                 </div>
                 {isDraft && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
                       variant="secondary"
                       size="sm"
@@ -356,7 +356,7 @@ function QuestionRow({ question, isDraft, onEdit, onToggleArchive, onAddOption, 
         </div>
 
         {isDraft && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" size="sm" onClick={onEdit}>
               <Pencil aria-hidden="true" className="size-3.5" />
               Ubah
@@ -406,7 +406,7 @@ function QuestionRow({ question, isDraft, onEdit, onToggleArchive, onAddOption, 
                     key={opt.id}
                     className="flex items-center justify-between gap-3 rounded-md bg-surface px-3 py-1.5 text-sm"
                   >
-                    <span className="text-ink">
+                    <span className="min-w-0 break-words text-ink">
                       {opt.label}
                       <span className="ml-2 text-xs text-muted">skor {opt.score}</span>
                     </span>
@@ -414,7 +414,7 @@ function QuestionRow({ question, isDraft, onEdit, onToggleArchive, onAddOption, 
                       <button
                         type="button"
                         onClick={() => onEditOption(opt)}
-                        className="text-xs font-medium text-primary hover:underline"
+                        className="shrink-0 text-xs font-medium text-primary hover:underline"
                       >
                         Ubah
                       </button>
@@ -557,10 +557,10 @@ function ElementDialog({ initial, error, loading, onSubmit, onClose }) {
             />
           )}
         </Field>
-        <label className="flex items-center gap-2 text-sm text-ink">
+        <label className="flex flex-wrap items-center gap-2 text-sm text-ink">
           <input
             type="checkbox"
-            className="size-4 accent-[#16A34A]"
+            className="size-4 shrink-0 accent-[#16A34A]"
             {...register('isOfficialIkMElement')}
           />
           Tandai sebagai elemen IKM resmi
@@ -635,7 +635,7 @@ function QuestionDialog({ initial, error, loading, onSubmit, onClose }) {
             />
           )}
         </Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Tipe" id="q-type" required error={errors.type?.message}>
             {(p) => (
               <Select id="q-type" {...p} {...register('type')}>
@@ -662,7 +662,7 @@ function QuestionDialog({ initial, error, loading, onSubmit, onClose }) {
           </p>
         )}
         <label className="flex items-center gap-2 text-sm text-ink">
-          <input type="checkbox" className="size-4 accent-[#16A34A]" {...register('isRequired')} />
+          <input type="checkbox" className="size-4 shrink-0 accent-[#16A34A]" {...register('isRequired')} />
           Wajib dijawab
         </label>
       </form>

@@ -181,14 +181,16 @@ export default function SurveyPage() {
 
         {elements.map((el, elIdx) => (
           <Card key={el.id}>
-            <div className="border-b border-line px-5 py-4">
+            <div className="border-b border-line px-4 py-4 sm:px-5">
               <div className="flex items-center gap-2">
-                <span className="flex size-7 items-center justify-center rounded-full bg-soft text-xs font-semibold text-primary">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-soft text-xs font-semibold text-primary">
                   {elIdx + 1}
                 </span>
-                <h2 className="text-base font-semibold text-ink">{el.name}</h2>
+                <h2 className="min-w-0 break-words text-base font-semibold text-ink">{el.name}</h2>
               </div>
-              {el.description && <p className="mt-1 pl-9 text-sm text-muted">{el.description}</p>}
+              {el.description && (
+                <p className="mt-1 break-words pl-9 text-sm text-muted">{el.description}</p>
+              )}
             </div>
 
             <CardBody className="flex flex-col gap-6">
@@ -219,11 +221,11 @@ export default function SurveyPage() {
         />
 
         <div className="flex flex-col items-center gap-2">
-          <Button type="submit" size="lg" loading={submitMut.isPending}>
+          <Button type="submit" size="lg" loading={submitMut.isPending} className="w-full sm:w-auto">
             <Send aria-hidden="true" className="size-4" />
             Kirim jawaban
           </Button>
-          <p className="text-xs text-muted">
+          <p className="text-center text-xs text-muted">
             Dengan mengirim, Anda menyetujui penggunaan jawaban untuk evaluasi layanan.
           </p>
         </div>
@@ -309,9 +311,9 @@ function QuestionField({ question, index, value, error, onChange }) {
                     onChange(opt.id);
                   }
                 }}
-                className="size-4 accent-[#16A34A]"
+                className="size-4 shrink-0 accent-[#16A34A]"
               />
-              <span>{opt.label}</span>
+              <span className="min-w-0 break-words">{opt.label}</span>
             </label>
           );
         })}

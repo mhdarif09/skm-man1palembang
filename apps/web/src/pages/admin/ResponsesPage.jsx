@@ -248,11 +248,11 @@ function DownloadCard({ file, onDone }) {
   return (
     <div
       role="alert"
-      className="mb-4 flex items-center justify-between gap-4 rounded-md border border-line bg-white px-4 py-3 shadow-card"
+      className="mb-4 flex flex-col gap-3 rounded-md border border-line bg-white px-4 py-3 shadow-card sm:flex-row sm:items-center sm:justify-between sm:gap-4"
     >
-      <div>
+      <div className="min-w-0">
         <p className="text-sm font-medium text-ink">Ekspor siap diunduh</p>
-        <p className="text-xs text-muted">
+        <p className="break-all text-xs text-muted">
           {file.filename} · {file.rowCount} respons
         </p>
       </div>
@@ -260,12 +260,12 @@ function DownloadCard({ file, onDone }) {
         <a
           href={file.url}
           download={file.filename}
-          className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-white hover:bg-primary-2"
+          className="inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-white hover:bg-primary-2 sm:flex-none"
         >
           <FileDown aria-hidden="true" className="size-4" />
           Unduh
         </a>
-        <Button variant="secondary" onClick={onDone}>
+        <Button variant="secondary" className="flex-1 sm:flex-none" onClick={onDone}>
           Tutup
         </Button>
       </div>

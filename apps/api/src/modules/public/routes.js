@@ -4,6 +4,7 @@ import {
   publicDashboardTrends,
   publicDashboardElements,
   publicDashboardPeriods,
+  publicDashboardQuestions,
 } from './service.js';
 
 const PUBLIC_RATE_LIMIT = { max: 30, timeWindow: '1 minute' };
@@ -60,5 +61,17 @@ export async function registerPublicRoutes(app) {
       },
     },
     async () => ok(await publicDashboardPeriods()),
+  );
+
+  app.get(
+    '/public/dashboard/questions',
+    {
+      schema: {
+        tags: ['public'],
+        summary: 'Public dashboard — per-question answer distribution (aggregates only)',
+        config: { rateLimit: PUBLIC_RATE_LIMIT },
+      },
+    },
+    async () => ok(await publicDashboardQuestions()),
   );
 }

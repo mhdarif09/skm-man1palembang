@@ -17,7 +17,7 @@ export function TH({ className, children, ...props }) {
     <th
       scope="col"
       className={cn(
-        'border-b border-line bg-surface px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-muted',
+        'border-b border-line bg-surface px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap text-muted',
         className,
       )}
       {...props}

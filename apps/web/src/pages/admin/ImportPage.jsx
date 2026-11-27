@@ -50,6 +50,8 @@ export default function ImportPage() {
       setPreview(null);
       queryClient.invalidateQueries({ queryKey: ['admin', 'import-batches'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'responses'] });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'questionnaires'] });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'periods'] });
       return data;
     },
   });
@@ -100,6 +102,7 @@ export default function ImportPage() {
                 id="import-file"
                 type="file"
                 accept=".xlsx,.xls"
+                className="h-auto max-w-full py-2 text-xs sm:text-sm"
                 {...p}
                 onChange={(e) => {
                   setFile(e.target.files?.[0] ?? null);
@@ -155,12 +158,13 @@ export default function ImportPage() {
                 </p>
               </div>
               <Button
-                onClick={() => commitMutation.mutate(file)}
+                onClick={() => commitMutation.mutate({ file, bootstrap: !!preview.bootstrap })}
                 loading={commitMutation.isPending}
                 disabled={!preview || commitMutation.isPending}
+                className="w-full sm:w-auto"
               >
                 <Upload aria-hidden="true" className="size-4" />
-                Impor ({preview.validRows ?? 0} baris)
+                {preview.bootstrap ? `Buat soal & impor (${preview.validRows ?? 0} baris)` : `Impor (${preview.validRows ?? 0} baris)`}
               </Button>
             </div>
 
@@ -175,6 +179,15 @@ export default function ImportPage() {
                 Tidak valid <span className="font-medium text-ink">{preview.invalidRows ?? 0}</span>
               </span>
             </div>
+
+            {preview.bootstrap && (
+              <div
+                role="status"
+                className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+              >
+                Belum ada periode survei aktif. Impor ini akan <strong>membuat kuesioner, soal, opsi jawaban, dan periode aktif</strong> otomatis dari kolom file Excel, lalu mengimpor jawabannya.
+              </div>
+            )}
 
             <div>
               <h3 className="text-sm font-medium text-ink">Soal &amp; kecocokan</h3>
@@ -196,6 +209,13 @@ export default function ImportPage() {
                           <span className="flex flex-wrap items-center gap-2">
                             <span className="text-ink">{m.question.label}</span>
                             <span className="text-xs text-muted">[{m.question.code}]</span>
+                            {m.willCreate && <Badge tone="warning">Akan dibuat</Badge>}
+                            {m.created && <Badge tone="success">Dibuat</Badge>}
+                            {m.question.type === 'SINGLE_CHOICE' && m.question.answerOptions?.length > 0 && (
+                              <span className="text-xs text-muted">
+                                ({m.question.answerOptions.length} opsi)
+                              </span>
+                            )}
                           </span>
                         ) : (
                           <span className="text-muted">
@@ -239,6 +259,11 @@ export default function ImportPage() {
                   Batch <span className="font-medium">{commitResult.id}</span> ·{' '}
                   {commitResult.filename}
                 </p>
+                {commitResult.bootstrapped && (
+                  <p className="mt-1 text-xs text-muted">
+                    Kuesioner, soal, dan periode <span className="font-medium">{commitResult.bootstrapped.periodCode}</span> dibuat otomatis dari file Excel.
+                  </p>
+                )}
               </div>
             )}
           </CardBody>

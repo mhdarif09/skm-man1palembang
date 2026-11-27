@@ -11,7 +11,7 @@ export function Pagination({ meta, onPageChange, disabled = false }) {
   return (
     <nav
       aria-label="Navigasi halaman"
-      className="flex items-center justify-between gap-3 px-4 py-3"
+      className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
     >
       <p className="text-xs text-muted">
         Halaman {page} dari {totalPages} · {total} data
@@ -20,6 +20,7 @@ export function Pagination({ meta, onPageChange, disabled = false }) {
         <Button
           variant="secondary"
           size="sm"
+          className="flex-1 sm:flex-none"
           disabled={disabled || page <= 1}
           onClick={() => onPageChange(page - 1)}
         >
@@ -28,6 +29,7 @@ export function Pagination({ meta, onPageChange, disabled = false }) {
         <Button
           variant="secondary"
           size="sm"
+          className="flex-1 sm:flex-none"
           disabled={disabled || page >= totalPages}
           onClick={() => onPageChange(page + 1)}
         >

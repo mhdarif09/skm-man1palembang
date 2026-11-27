@@ -6,7 +6,7 @@ import { Outlet } from 'react-router-dom';
  */
 export function EmbedLayout() {
   return (
-    <div className="min-h-screen bg-page">
+    <div className="min-h-dvh bg-page">
       <main>
         <Outlet />
       </main>

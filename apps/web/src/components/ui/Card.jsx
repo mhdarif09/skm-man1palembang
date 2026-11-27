@@ -17,15 +17,17 @@ export function CardHeader({ title, description, actions, className }) {
         className,
       )}
     >
-      <div>
-        <h2 className="text-base font-semibold text-ink">{title}</h2>
-        {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
+      <div className="min-w-0">
+        <h2 className="break-words text-base font-semibold text-ink">{title}</h2>
+        {description && (
+          <p className="mt-0.5 break-words text-sm text-muted">{description}</p>
+        )}
       </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
 
 export function CardBody({ className, children }) {
-  return <div className={cn('px-5 py-4', className)}>{children}</div>;
+  return <div className={cn('px-4 py-4 sm:px-5', className)}>{children}</div>;
 }

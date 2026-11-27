@@ -17,3 +17,7 @@ export async function getPublicDashboardElements() {
 export async function getPublicDashboardPeriods() {
   return getRequest('/public/dashboard/periods');
 }
+
+export async function getPublicDashboardQuestions() {
+  return getRequest('/public/dashboard/questions');
+}

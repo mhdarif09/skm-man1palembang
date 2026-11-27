@@ -50,7 +50,7 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
       <div className="absolute inset-0 bg-slate-900/40" onClick={onClose} aria-hidden="true" />
       <div
         ref={ref}
@@ -58,27 +58,33 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
         aria-modal="true"
         aria-label={title}
         className={cn(
-          'relative z-10 w-full max-w-lg rounded-lg border border-line bg-white shadow-xl',
+          'relative z-10 flex max-h-[calc(100dvh-1.5rem)] w-full max-w-lg flex-col overflow-hidden rounded-lg border border-line bg-white shadow-xl sm:max-h-[calc(100dvh-2rem)]',
           className,
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold text-ink">{title}</h2>
-            {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="min-w-0">
+            <h2 className="break-words text-base font-semibold text-ink">{title}</h2>
+            {description && (
+              <p className="mt-0.5 break-words text-sm text-muted">{description}</p>
+            )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup"
-            className="rounded-md p-1 text-muted hover:bg-surface hover:text-ink"
+            className="shrink-0 rounded-md p-1 text-muted hover:bg-surface hover:text-ink"
           >
             <X aria-hidden="true" className="size-5" />
           </button>
         </div>
-        <div className="px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+          {children}
+        </div>
         {footer && (
-          <div className="flex justify-end gap-2 border-t border-line px-5 py-4">{footer}</div>
+          <div className="flex shrink-0 flex-col gap-2 border-t border-line px-4 py-3.5 sm:flex-row sm:justify-end sm:px-5 sm:py-4 [&>button]:w-full sm:[&>button]:w-auto">
+            {footer}
+          </div>
         )}
       </div>
     </div>

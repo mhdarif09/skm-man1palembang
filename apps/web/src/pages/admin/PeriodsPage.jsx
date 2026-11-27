@@ -96,7 +96,7 @@ export default function PeriodsPage() {
             setSearch(e.target.value);
             setPage(1);
           }}
-          className="max-w-xs rounded-md border border-line px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent/20"
+          className="w-full max-w-xs rounded-md border border-line px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent/20"
           aria-label="Cari periode survei"
         />
       </div>

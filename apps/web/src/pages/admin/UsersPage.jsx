@@ -321,10 +321,10 @@ function UserFormDialog({
         </Field>
 
         {mode === 'edit' && (
-          <label className="flex items-center gap-2 text-sm text-ink">
+          <label className="flex flex-wrap items-center gap-2 text-sm text-ink">
             <input
               type="checkbox"
-              className="size-4 accent-[#16A34A]"
+              className="size-4 shrink-0 accent-[#16A34A]"
               disabled={selfLock}
               {...register('isActive')}
             />

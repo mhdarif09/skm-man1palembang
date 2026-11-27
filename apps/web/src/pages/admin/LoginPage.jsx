@@ -44,7 +44,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-surface px-4 py-10">
+    <div className="flex min-h-dvh items-center justify-center bg-surface px-4 py-8 sm:py-10">
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
           <span className="mx-auto mb-3 flex size-11 items-center justify-center rounded-full bg-soft text-primary">
@@ -55,7 +55,7 @@ export default function LoginPage() {
         </div>
 
         <Card>
-          <CardBody className="px-6 py-6">
+          <CardBody className="px-5 py-6 sm:px-6">
             <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-4">
               {serverError && (
                 <div

@@ -126,3 +126,106 @@ export async function publicDashboardPeriods() {
     })),
   };
 }
+
+/** Per-question answer distribution for the active period (aggregates only). */
+export async function publicDashboardQuestions() {
+  const period = await prisma.surveyPeriod.findFirst({
+    where: { status: 'ACTIVE' },
+    select: { id: true, questionnaireVersionId: true },
+  });
+  if (!period) return { periodId: null, questions: [] };
+
+  const questions = await prisma.question.findMany({
+    where: {
+      element: { questionnaireVersionId: period.questionnaireVersionId },
+      isArchived: false,
+    },
+    orderBy: [{ element: { sortOrder: 'asc' } }, { sortOrder: 'asc' }],
+    select: {
+      id: true,
+      code: true,
+      label: true,
+      type: true,
+      direction: true,
+      element: { select: { id: true, code: true, name: true } },
+      answerOptions: { orderBy: { sortOrder: 'asc' }, select: { id: true, label: true, score: true } },
+    },
+  });
+
+  const answers = await prisma.responseAnswer.findMany({
+    where: { response: { periodId: period.id } },
+    select: {
+      questionId: true,
+      answerOptionId: true,
+      textValue: true,
+      response: { select: { submittedAt: true } },
+    },
+  });
+
+  const monthSet = new Set();
+  const byQuestion = new Map();
+  for (const a of answers) {
+    const d = a.response?.submittedAt ?? null;
+    const month = d
+      ? `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+      : null;
+    if (month) monthSet.add(month);
+
+    let entry = byQuestion.get(a.questionId);
+    if (!entry) {
+      entry = { total: 0, options: new Map(), textCount: 0, months: new Map() };
+      byQuestion.set(a.questionId, entry);
+    }
+    entry.total += 1;
+    if (a.answerOptionId) entry.options.set(a.answerOptionId, (entry.options.get(a.answerOptionId) ?? 0) + 1);
+    if (a.textValue) entry.textCount += 1;
+
+    if (month) {
+      let m = entry.months.get(month);
+      if (!m) {
+        m = { total: 0, options: new Map() };
+        entry.months.set(month, m);
+      }
+      m.total += 1;
+      if (a.answerOptionId) m.options.set(a.answerOptionId, (m.options.get(a.answerOptionId) ?? 0) + 1);
+    }
+  }
+
+  const months = [...monthSet].sort();
+
+  return {
+    periodId: period.id,
+    months,
+    questions: questions.map((q) => {
+      const stat = byQuestion.get(q.id) ?? { total: 0, options: new Map(), textCount: 0, months: new Map() };
+      return {
+        id: q.id,
+        code: q.code,
+        label: q.label,
+        type: q.type,
+        direction: q.direction,
+        element: q.element,
+        total: stat.total,
+        options: q.answerOptions.map((o) => ({
+          id: o.id,
+          label: o.label,
+          score: o.score,
+          count: stat.options.get(o.id) ?? 0,
+        })),
+        months: months.map((month) => {
+          const m = stat.months.get(month) ?? { total: 0, options: new Map() };
+          return {
+            month,
+            total: m.total,
+            options: q.answerOptions.map((o) => ({
+              id: o.id,
+              label: o.label,
+              count: m.options.get(o.id) ?? 0,
+            })),
+          };
+        }),
+        textCount: stat.textCount,
+      };
+    }),
+  };
+}
