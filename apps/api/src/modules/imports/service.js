@@ -665,6 +665,23 @@ export async function commitImport(
   });
   const rows = buildRowAnswers(parsed.rows, columns);
 
+  // Pre-fetch existing fingerprints in one query instead of probing per row;
+  // 130+ rows would otherwise issue 130+ round-trips inside the transaction.
+  const validRows = rows.filter(
+    (row) => row.errors.length === 0 && row.submittedAt && row.answers.length > 0,
+  );
+  const fingerprints = [...new Set(validRows.map((row) => rowFingerprint(row.answers)))];
+  const existingRows =
+    fingerprints.length > 0
+      ? await prisma.response.findMany({
+          where: { periodId: period.id, fingerprintHash: { in: fingerprints } },
+          select: { fingerprintHash: true, submittedAt: true },
+        })
+      : [];
+  const seen = new Set(
+    existingRows.map((row) => `${row.fingerprintHash}|${row.submittedAt.getTime()}`),
+  );
+
   const result = await withTransaction(async (tx) => {
     const batch = await tx.importBatch.create({
       data: {
@@ -707,14 +724,12 @@ export async function commitImport(
       }
 
       const fingerprint = rowFingerprint(row.answers);
-      const existing = await tx.response.findFirst({
-        where: { periodId: period.id, fingerprintHash: fingerprint, submittedAt: row.submittedAt },
-        select: { id: true },
-      });
-      if (existing) {
+      const dedupeKey = `${fingerprint}|${row.submittedAt.getTime()}`;
+      if (seen.has(dedupeKey)) {
         skippedDuplicate += 1;
         continue;
       }
+      seen.add(dedupeKey);
 
       const submissionRef = `SKM-${Buffer.from(randomBytes(12)).toString('base64url')}`;
       const response = await tx.response.create({
@@ -748,7 +763,7 @@ export async function commitImport(
       data: { importedCount, skippedDuplicate, rejectedCount },
       include: { performedBy: { select: { id: true, username: true, fullName: true } } },
     });
-  });
+  }, { timeout: 30_000, maxWait: 10_000 });
 
   await logAudit({
     action: AUDIT.IMPORT_COMMIT,

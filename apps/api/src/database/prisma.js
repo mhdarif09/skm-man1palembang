@@ -24,10 +24,11 @@ if (!isTest) {
  * Any throw rolls back — used by imports, period activation, calculation runs.
  * @template T
  * @param {(tx: import('@prisma/client').Prisma.TransactionClient) => Promise<T>} fn
+ * @param {{ maxWait?: number, timeout?: number }} [options]
  * @returns {Promise<T>}
  */
-export function withTransaction(fn) {
-  return prisma.$transaction(fn);
+export function withTransaction(fn, options) {
+  return prisma.$transaction(fn, options);
 }
 
 /** Liveness probe for /ready — never throws. */
