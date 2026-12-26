@@ -12,7 +12,7 @@ Findings recorded in session + `docs/`:
 - Q3 negatively worded → direction must be explicit, never inferred.
 - Aron2id, Prisma engines, ExcelJS verified working on this machine.
 
-## Phase 2 — Architecture and database design 🔄 IN PROGRESS
+## Phase 2 — Architecture and database design ✅ DONE
 
 Deliverables:
 
@@ -26,7 +26,7 @@ Deliverables:
 - [x] `docs/methodology.md` — **no invented IKM constants**; lists required regulation docs
 - [x] `.env.example` + local `apps/api/.env` (gitignored, mode 600)
 - [x] Local dev database `skm_man1` created with least-privilege app user
-- [ ] **ERD approval → first migration** (blocked on user approval)
+- [x] **ERD approval → first migration** (`20261124161833_init`, `20261124225259_add_session_version`)
 
 ## Phase 3 — Application foundation ✅ DONE
 
@@ -57,10 +57,12 @@ each non-TEXT question needs ≥1 option); PUBLISHED versions immutable; only la
 
 Checks: lint ✅, prettier ✅, 44 tests ✅ (incl. 14 new Phase 5), build ✅, `npm audit` 0 ✅.
 
-## Phase 6 — Submission and response management
+## Phase 6 — Submission and response management ✅ DONE
 
 Public submission endpoint (validation, honeypot, fingerprint dedupe, idempotent ref),
-admin response listing/filter/detail/export (xlsx, csv).
+admin response listing/filter/detail/export (xlsx, csv), survey period lifecycle
+(DRAFT → ACTIVE → CLOSED, single ACTIVE policy, DRAFT-only edits), and admin UI pages
+(`/admin/periode`, `/admin/respons` with detail dialog and blob download).
 
 ## Phase 7 — Calculation engine and analytics
 
@@ -68,17 +70,25 @@ Pure calculation module (direction, weighting, missing-answer policy, versioning
 configuration CRUD + validation gate, results storage, admin analytics (descriptive only),
 dashboard aggregates via SQL.
 
-## Phase 8 — Excel import 🔄 IN PROGRESS
+## Phase 8 — Excel import ✅ DONE
 
 Workbook upload → sheet detection → header mapping (verbatim wording) → row validation →
 dry-run report → transactional commit → batch record → rollback; duplicate detection by timestamp.
+Manual explicit header→question mapping (`mappings`) supported for changed workbook wording;
+preview returns `availableQuestions`, report stores `matchedBy`.
 Implementation: `apps/api/src/modules/imports/` + `/admin/impor` (ImportPage).
+
+Latest data import: `SKM MAN 1 PALEMBANG DESEMBER 2026 (Jawaban) (1).xlsx` — 138 rows,
+6 new responses imported (25 Nov–11 Dec 2026), 132 existing rows deduped, batch recorded.
+Active period `PERIODE-20261125` updated to cover 2026 (`SKM MAN 1 Palembang 2026`,
+ends 31 Dec 2026) with audit log entry `PERIOD_UPDATE`.
 
 ## Phase 9 — Public dashboard and WordPress integration 🔄 IN PROGRESS
 
-Public dashboard endpoints (`/public/dashboard/summary|trends|elements|periods`) implemented;
-public `/dashboard` UI built; `/embed/dashboard`, CSP `frame-ancestors` for the main domain, caching,
-rate limits, WordPress iframe documentation still pending.
+Public dashboard endpoints (`/public/dashboard/summary|trends|elements|periods|questions`)
+implemented; public `/dashboard` UI and `/embed/dashboard` iframe page built; aggregates only,
+rate-limited 60/min/IP. Remaining for phase sign-off: production edge/Nginx CSP `frame-ancestors`
+for the main domain, edge caching, and WordPress iframe deployment documentation.
 
 ## Phase 10 — Testing and production readiness
 

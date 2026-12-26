@@ -17,6 +17,7 @@ export async function buildApp() {
     trustProxy: true, // behind Nginx
     bodyLimit: 1024 * 1024, // 1 MB JSON cap (uploads use multipart with its own limit)
     genReqId: () => crypto.randomUUID(),
+    pluginTimeout: 60_000,
     ajv: { customOptions: { removeAdditional: 'all', coerceTypes: true } },
   });
 

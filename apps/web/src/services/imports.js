@@ -10,11 +10,18 @@ export async function previewImport(file) {
   return postRequest('/admin/imports/preview', form);
 }
 
-/** Transactionally import the workbook → creates ImportBatch + Responses. */
-export async function commitImport({ file, bootstrap = false }) {
+/**
+ * Transactionally import the workbook → creates ImportBatch + Responses.
+ * Optional `mappings` maps a normalized workbook header to an existing question id
+ * (for columns whose wording changed between exports).
+ */
+export async function commitImport({ file, bootstrap = false, mappings = null }) {
   const form = new FormData();
-  form.append('file', file);
   if (bootstrap) form.append('bootstrap', 'true');
+  if (mappings && Object.keys(mappings).length > 0) {
+    form.append('mappings', JSON.stringify(mappings));
+  }
+  form.append('file', file);
   return postRequest('/admin/imports/commit', form);
 }
 

@@ -1,12 +1,9 @@
-import { PageHeader } from '../components/ui/PageHeader';
+import DashboardPage from './DashboardPage';
 
+/**
+ * Embeddable dashboard for the institutional WordPress iframe.
+ * Renders the same aggregate-only public dashboard without site chrome.
+ */
 export default function EmbedDashboardPage() {
-  return (
-    <div className="container-page py-8">
-      <PageHeader
-        title="EmbedDashboardPage"
-        description="Halaman ini akan diimplementasikan pada fase yang sesuai."
-      />
-    </div>
-  );
+  return <DashboardPage />;
 }

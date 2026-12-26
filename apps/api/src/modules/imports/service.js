@@ -148,7 +148,12 @@ async function parseWorkbook(buffer, filename) {
   }
 
   return {
-    file: { name: filename, size: buffer.length, sha256: sha256(buffer), title: wb.title || null },
+    file: {
+      name: filename,
+      size: buffer.length,
+      sha256: sha256(buffer),
+      title: wb.title || null,
+    },
     sheets: wb.worksheets.map((ws) => ({ name: ws.name, rowCount: ws.rowCount })),
     selectedSheet: sheet.name,
     headers,
@@ -205,6 +210,21 @@ function inferType(header, isTimestamp, isFeedback) {
   return FEEDBACK_RE.test(normalizeText(header)) ? 'TEXT' : 'SINGLE_CHOICE';
 }
 
+/** Questions available for manual column mapping in the admin UI. */
+function listAvailableQuestions(version) {
+  return version.elements.flatMap((el) =>
+    el.questions
+      .filter((q) => !q.isArchived)
+      .map((q) => ({
+        id: q.id,
+        code: q.code,
+        label: q.label,
+        type: q.type,
+        element: { code: el.code, name: el.name },
+      })),
+  );
+}
+
 /** Load columns with their matched question (may be null when version is PUBLISHED). */
 async function mapColumnsToQuestions({
   version,
@@ -212,12 +232,45 @@ async function mapColumnsToQuestions({
   tsIndex,
   parsedRows = [],
   createForDraft = false,
+  mappings = {},
 }) {
   const questionMap = buildQuestionMap(version);
+  const questionById = new Map();
+  for (const el of version.elements) {
+    for (const q of el.questions) questionById.set(q.id, q);
+  }
+
   const mapped = headers.map((h, i) => {
     const isTimestamp = i === tsIndex;
-    const question = questionMap.get(h.normalized) ?? null;
-    return { header: h.header, normalized: h.normalized, index: h.index, isTimestamp, question };
+    let question = null;
+    let matchedBy = null;
+
+    // Explicit admin mapping always wins (e.g. a wording tweak between workbook exports
+    // or an intentional override of an auto-matched column).
+    const mappedId = isTimestamp ? undefined : (mappings?.[h.normalized] ?? mappings?.[h.header]);
+    if (mappedId) {
+      const target = questionById.get(mappedId);
+      if (!target) {
+        throw AppError.badRequest(
+          'IMPORT_MAPPING_INVALID',
+          `Pemetaan kolom "${h.header}" menunjuk soal yang tidak ada pada versi kuesioner ini.`,
+        );
+      }
+      question = target;
+      matchedBy = 'mapping';
+    } else if (!isTimestamp) {
+      question = questionMap.get(h.normalized) ?? null;
+      matchedBy = question ? 'label' : null;
+    }
+
+    return {
+      header: h.header,
+      normalized: h.normalized,
+      index: h.index,
+      isTimestamp,
+      question,
+      matchedBy,
+    };
   });
 
   if (!createForDraft) return mapped;
@@ -281,7 +334,10 @@ function inferOptionsFromRows(parsedRows, columnIndex) {
   for (const row of parsedRows) {
     const ans = row.answers.find((a) => a.index === columnIndex);
     if (!ans) continue;
-    for (const part of ans.value.split(',').map((v) => v.trim()).filter(Boolean)) {
+    for (const part of ans.value
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean)) {
       const key = normalizeText(part);
       if (!key || seen.has(key)) continue;
       seen.add(key);
@@ -359,7 +415,8 @@ function buildRowAnswers(parsedRows, columns) {
       const optionIds = selectedOptions.map((o) => o.id);
       let score = null;
       if (selectedOptions.length > 0) {
-        const raw = selectedOptions.reduce((sum, o) => sum + (o.score ?? 0), 0) / selectedOptions.length;
+        const raw =
+          selectedOptions.reduce((sum, o) => sum + (o.score ?? 0), 0) / selectedOptions.length;
         if (question.direction === 'NEGATIVE') {
           const scores = (question.answerOptions ?? []).map((o) => o.score);
           const min = Math.min(...scores);
@@ -399,9 +456,7 @@ async function bootstrapFromWorkbook(parsed, userId) {
   }
 
   const title =
-    parsed.file?.title ||
-    parsed.file?.name?.replace(/\.xlsx?$/i, '') ||
-    'Kuesioner Impor Excel';
+    parsed.file?.title || parsed.file?.name?.replace(/\.xlsx?$/i, '') || 'Kuesioner Impor Excel';
 
   const questionnaire = await prisma.questionnaire.create({
     data: { code: qCode, name: title.slice(0, 191) },
@@ -457,7 +512,9 @@ async function bootstrapFromWorkbook(parsed, userId) {
     data: { status: 'PUBLISHED', publishedAt: new Date(), publishedById: userId ?? null },
   });
 
-  const dates = parsed.rows.map((r) => r.submittedAt).filter((d) => d instanceof Date && !Number.isNaN(d.getTime()));
+  const dates = parsed.rows
+    .map((r) => r.submittedAt)
+    .filter((d) => d instanceof Date && !Number.isNaN(d.getTime()));
   const minDate = dates.length ? new Date(Math.min(...dates.map((d) => d.getTime()))) : new Date();
   const maxDate = dates.length ? new Date(Math.max(...dates.map((d) => d.getTime()))) : new Date();
   const startsAt = new Date(minDate.getTime() - 24 * 3600 * 1000);
@@ -496,6 +553,7 @@ export async function previewImport(file) {
 
   let columns;
   let bootstrap = false;
+  let availableQuestions = [];
   if (version) {
     columns = await mapColumnsToQuestions({
       version,
@@ -503,23 +561,32 @@ export async function previewImport(file) {
       tsIndex: parsed.tsIndex,
       parsedRows: parsed.rows,
     });
+    availableQuestions = listAvailableQuestions(version);
   } else {
     bootstrap = true;
     let qNum = 0;
     columns = parsed.headers.map((h, i) => {
       const isTimestamp = i === parsed.tsIndex;
       if (isTimestamp) {
-        return { header: h.header, normalized: h.normalized, index: h.index, isTimestamp: true, question: null };
+        return {
+          header: h.header,
+          normalized: h.normalized,
+          index: h.index,
+          isTimestamp: true,
+          question: null,
+        };
       }
       qNum += 1;
       const type = inferType(h.header, false, FEEDBACK_RE.test(h.normalized));
-      const optionLabels = type === 'SINGLE_CHOICE' ? inferOptionsFromRows(parsed.rows, h.index) : [];
+      const optionLabels =
+        type === 'SINGLE_CHOICE' ? inferOptionsFromRows(parsed.rows, h.index) : [];
       return {
         header: h.header,
         normalized: h.normalized,
         index: h.index,
         isTimestamp: false,
         willCreate: true,
+        matchedBy: 'created',
         question: {
           id: null,
           code: `Q${qNum}`,
@@ -549,6 +616,7 @@ export async function previewImport(file) {
     version: version ? { id: version.id, version: version.version, status: version.status } : null,
     bootstrap,
     mappedQuestions: columns,
+    availableQuestions,
     rows,
     rowTotal: rows.length,
     validRows: rows.length - invalidRows,
@@ -556,7 +624,14 @@ export async function previewImport(file) {
   };
 }
 
-export async function commitImport({ file, periodId, bootstrap = false }, userId, request) {
+export async function commitImport(
+  { file, periodId, bootstrap = false, mappings = {} },
+  userId,
+  request,
+) {
+  if (mappings === null || typeof mappings !== 'object' || Array.isArray(mappings)) {
+    throw AppError.badRequest('IMPORT_MAPPING_INVALID', 'Format pemetaan kolom tidak valid.');
+  }
   const buf = Buffer.isBuffer(file.buffer) ? file.buffer : await file.toBuffer();
   const parsed = await parseWorkbook(buf, file.filename);
 
@@ -586,6 +661,7 @@ export async function commitImport({ file, periodId, bootstrap = false }, userId
     tsIndex: parsed.tsIndex,
     parsedRows: parsed.rows,
     createForDraft: !bootstrapped,
+    mappings: bootstrapped ? {} : mappings,
   });
   const rows = buildRowAnswers(parsed.rows, columns);
 
@@ -606,6 +682,7 @@ export async function commitImport({ file, periodId, bootstrap = false }, userId
           mappedQuestions: columns.map((c) => ({
             header: c.header,
             questionId: c.question?.id ?? null,
+            matchedBy: c.matchedBy ?? null,
             created: c.created === true || c.willCreate === true,
           })),
           periodId: period.id,

@@ -4,8 +4,11 @@
 
 - **Argon2id** password hashing (`argon2` native, verified working in this environment):
   `m=65536, t=3, p=1` defaults; hash re-verified on login.
-- Session = opaque random 256-bit token stored **server-side** (DB/session table or signed cookie
-  with server-side record); cookie flags: `HTTP-only`, `SameSite=Lax`, `Secure` (prod), `Path=/`.
+- Session = signed (HMAC-SHA256, `SESSION_SECRET`) HTTP-only cookie carrying the user id,
+  `sessionVersion`, and expiry. Every request re-checks the active user and matching
+  `sessionVersion`, so logout, password change, or admin reset bumps `sessionVersion` and
+  invalidates all outstanding session cookies. Cookie flags: `HTTP-only`, `SameSite=Lax`,
+  `Secure` (prod), `Path=/`.
 - **Login throttling**: 5 failed attempts/min per IP+username (sliding window, fixed — no
   backoff multiplier), route-level IP limit on `/auth/login`, always generic error messages
   error message ("username atau password salah") to prevent user enumeration.
@@ -35,6 +38,8 @@ state-changing requests. Server compares with `timingSafeEqual`. Origin header c
 - `Content-Security-Policy`: default-src 'self'; img-src 'self' data:; frame-src 'self';
   **`frame-ancestors 'self' https://man1palembang.sch.id` only on `/embed/dashboard`**,
   `frame-ancestors 'none'` elsewhere. No wildcard origins anywhere.
+  Helmet enforces the API baseline; the web/edge layer (Nginx) must emit the embed-specific
+  `frame-ancestors` header when serving the SPA's `/embed/dashboard` route.
 - `Strict-Transport-Security` (prod), `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN`
   (embed route relies on CSP frame-ancestors), `Permissions-Policy` minimal.

@@ -68,8 +68,25 @@ export async function registerImportRoutes(app) {
       const fieldVal = (v) => (v && typeof v === 'object' && 'value' in v ? v.value : v);
       const periodId = fieldVal(fields.periodId) || request.query?.periodId || null;
       const bootstrap =
-        String(fieldVal(fields.bootstrap) ?? request.query?.bootstrap ?? '').toLowerCase() === 'true';
-      const batch = await commitImport({ file, periodId, bootstrap }, request.user.id, request);
+        String(fieldVal(fields.bootstrap) ?? request.query?.bootstrap ?? '').toLowerCase() ===
+        'true';
+
+      // Optional explicit column mapping: JSON object { "<header or normalized header>": questionId }.
+      let mappings = {};
+      const rawMappings = fieldVal(fields.mappings) ?? request.query?.mappings;
+      if (rawMappings) {
+        try {
+          mappings = typeof rawMappings === 'string' ? JSON.parse(rawMappings) : rawMappings;
+        } catch {
+          throw AppError.badRequest('IMPORT_MAPPING_INVALID', 'Format pemetaan kolom tidak valid.');
+        }
+      }
+
+      const batch = await commitImport(
+        { file, periodId, bootstrap, mappings },
+        request.user.id,
+        request,
+      );
       return ok(batch);
     },
   );

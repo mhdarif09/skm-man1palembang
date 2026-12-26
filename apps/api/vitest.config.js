@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.js'],
+    globalSetup: ['./tests/global-setup.js'],
     // Integration tests share one database — run them sequentially.
     fileParallelism: false,
     testTimeout: 20000,

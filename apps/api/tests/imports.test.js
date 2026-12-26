@@ -78,22 +78,29 @@ async function login(username, password) {
   return { session: getCookie('skm_session'), csrf: getCookie('skm_csrf') };
 }
 
-/** Build a multipart/form-data body containing a single file. */
-function multipart(file) {
+/** Build a multipart/form-data body containing fields + a single file. */
+function multipart(file, fields = {}) {
   const boundary = `skm-import-${crypto.randomUUID()}`;
+  const fieldParts = Object.entries(fields).map(([name, value]) =>
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
+    ),
+  );
   const head = Buffer.from(
     `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${file.name}"\r\nContent-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n`,
   );
   const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
   return {
-    payload: Buffer.concat([head, file.buffer, tail]),
+    payload: Buffer.concat([...fieldParts, head, file.buffer, tail]),
     headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
   };
 }
 
-async function importRequest(url) {
-  const file = { name: 'SKM MAN 1 PALEMBANG 2026 (Jawaban).xlsx', buffer: await readFile(XL_PATH) };
-  const { payload, headers } = multipart(file);
+const TEST_FILENAME = 'P8-SKM MAN 1 PALEMBANG 2026 (Jawaban).xlsx';
+
+async function importRequest(url, fields = {}) {
+  const file = { name: TEST_FILENAME, buffer: await readFile(XL_PATH) };
+  const { payload, headers } = multipart(file, fields);
   return asAdmin('POST', url, { payload, headers });
 }
 
@@ -106,7 +113,7 @@ beforeAll(async () => {
   });
   await prisma.response.deleteMany({ where: { period: { code: { startsWith: 'P8-' } } } });
   await prisma.importBatch.deleteMany({
-    where: { filename: { startsWith: 'SKM MAN 1 PALEMBANG 2026 (Jawaban).xlsx' } },
+    where: { filename: { startsWith: 'P8-' } },
   });
   const staleVersions = await prisma.questionnaireVersion.findMany({
     where: { questionnaire: { code: { startsWith: 'P8TEST-' } } },
@@ -222,6 +229,18 @@ beforeAll(async () => {
   ).json().data;
   state.questions.push(q2.id);
 
+  // Extra TEXT question NOT present in the workbook — used to test manual header mapping.
+  const q3 = (
+    await asAdmin(
+      'POST',
+      `/api/v1/admin/questionnaire-versions/${versionId}/elements/${el.id}/questions`,
+      {
+        payload: { code: 'Q3', label: 'Catatan tambahan', type: 'TEXT' },
+      },
+    )
+  ).json().data;
+  state.questions.push(q3.id);
+
   // Publish the version (period is activated later, once the auth/validation
   // cases have asserted the PERIOD_REQUIRED behavior).
   await asAdmin('POST', `/api/v1/admin/questionnaire-versions/${versionId}/publish`, {
@@ -316,7 +335,7 @@ describe('import — preview (dry run)', () => {
     expect(res.statusCode).toBe(200);
     const preview = res.json().data;
 
-    expect(preview.file.name).toBe('SKM MAN 1 PALEMBANG 2026 (Jawaban).xlsx');
+    expect(preview.file.name).toBe(TEST_FILENAME);
     expect(preview.file.size).toBeGreaterThan(0);
     expect(preview.sheets.length).toBeGreaterThanOrEqual(1);
     expect(preview.selectedSheet).toBeTruthy();
@@ -327,6 +346,7 @@ describe('import — preview (dry run)', () => {
     expect(preview.headers.some((h) => h.normalized === 'timestamp')).toBe(true);
     expect(preview.mappedQuestions.some((m) => m.question?.id === state.questions[0])).toBe(true);
     expect(preview.mappedQuestions.some((m) => m.question?.id === state.questions[1])).toBe(true);
+    expect(preview.availableQuestions.some((q) => q.id === state.questions[2])).toBe(true);
 
     // Rows parsed; valid rows counted; the created questions are matched, others skipped.
     expect(preview.rows.length).toBeGreaterThan(0);
@@ -336,7 +356,9 @@ describe('import — preview (dry run)', () => {
 
   it('does not write anything during preview (no responses created)', async () => {
     const count = await prisma.response.count({ where: { periodId: state.periodId } });
-    const batches = await prisma.importBatch.count();
+    const batches = await prisma.importBatch.count({
+      where: { filename: { startsWith: 'P8-' } },
+    });
     expect(count).toBe(0);
     expect(batches).toBe(0);
   });
@@ -350,7 +372,7 @@ describe('import — commit + rollback', () => {
     expect(batch.status).toBe('COMMITTED');
     expect(batch.rowTotal).toBeGreaterThan(0);
     expect(batch.importedCount).toBeGreaterThan(0);
-    expect(batch.filename).toBe('SKM MAN 1 PALEMBANG 2026 (Jawaban).xlsx');
+    expect(batch.filename).toBe(TEST_FILENAME);
 
     state.batches.push(batch.id);
 
@@ -408,5 +430,63 @@ describe('import — commit + rollback', () => {
   it('returns 404 for rollback of unknown batch', async () => {
     const res = await asAdmin('POST', '/api/v1/admin/imports/nope/rollback');
     expect(res.statusCode).toBe(404);
+  });
+});
+
+describe('import — manual column mapping', () => {
+  const q3Header = 'Apakah Pelayanan PTSP Man 1 Palembang Berbelit-Belit ?';
+  const q3Normalized = 'apakah pelayanan ptsp man 1 palembang berbelit belit';
+
+  it('rejects a mapping that points to a question outside the version (400)', async () => {
+    const res = await importRequest('/api/v1/admin/imports/commit', {
+      mappings: JSON.stringify({ [q3Normalized]: 'question-does-not-exist' }),
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe('IMPORT_MAPPING_INVALID');
+  });
+
+  it('rejects malformed mappings JSON (400)', async () => {
+    const res = await importRequest('/api/v1/admin/imports/commit', { mappings: '{not-json' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe('IMPORT_MAPPING_INVALID');
+  });
+
+  it('commits with an explicit header→question mapping and stores the answers', async () => {
+    const res = await importRequest('/api/v1/admin/imports/commit', {
+      mappings: JSON.stringify({ [q3Normalized]: state.questions[2] }),
+    });
+    expect(res.statusCode).toBe(200);
+    const batch = res.json().data;
+    expect(batch.importedCount).toBeGreaterThan(0);
+    state.batches.push(batch.id);
+
+    const mappedAnswers = await prisma.responseAnswer.count({
+      where: {
+        questionId: state.questions[2],
+        response: { importBatchId: batch.id },
+      },
+    });
+    expect(mappedAnswers).toBe(batch.importedCount);
+
+    const stored = await prisma.importBatch.findUnique({
+      where: { id: batch.id },
+      select: { report: true },
+    });
+    const reportEntry = stored.report.mappedQuestions.find((m) => m.header === q3Header);
+    expect(reportEntry).toMatchObject({
+      questionId: state.questions[2],
+      matchedBy: 'mapping',
+    });
+  });
+
+  it('dedupes a repeated commit with the same mapping', async () => {
+    const res = await importRequest('/api/v1/admin/imports/commit', {
+      mappings: JSON.stringify({ [q3Normalized]: state.questions[2] }),
+    });
+    expect(res.statusCode).toBe(200);
+    const batch = res.json().data;
+    expect(batch.importedCount).toBe(0);
+    expect(batch.skippedDuplicate).toBeGreaterThan(0);
+    state.batches.push(batch.id);
   });
 });

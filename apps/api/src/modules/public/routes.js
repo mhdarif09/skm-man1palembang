@@ -7,7 +7,7 @@ import {
   publicDashboardQuestions,
 } from './service.js';
 
-const PUBLIC_RATE_LIMIT = { max: 30, timeWindow: '1 minute' };
+const PUBLIC_RATE_LIMIT = { max: 60, timeWindow: '1 minute' };
 
 /**
  * Public dashboard routes (Phase 9).

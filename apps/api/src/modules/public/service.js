@@ -48,9 +48,10 @@ export async function publicDashboardTrends() {
     select: { id: true },
   });
   const periodId = period?.id ?? null;
+  if (!periodId) return { periodId: null, month: [], day: [] };
 
   const responses = await prisma.response.findMany({
-    where: periodId ? { periodId } : {},
+    where: { periodId },
     orderBy: { submittedAt: 'asc' },
     select: { submittedAt: true },
   });
@@ -148,7 +149,10 @@ export async function publicDashboardQuestions() {
       type: true,
       direction: true,
       element: { select: { id: true, code: true, name: true } },
-      answerOptions: { orderBy: { sortOrder: 'asc' }, select: { id: true, label: true, score: true } },
+      answerOptions: {
+        orderBy: { sortOrder: 'asc' },
+        select: { id: true, label: true, score: true },
+      },
     },
   });
 
@@ -177,7 +181,8 @@ export async function publicDashboardQuestions() {
       byQuestion.set(a.questionId, entry);
     }
     entry.total += 1;
-    if (a.answerOptionId) entry.options.set(a.answerOptionId, (entry.options.get(a.answerOptionId) ?? 0) + 1);
+    if (a.answerOptionId)
+      entry.options.set(a.answerOptionId, (entry.options.get(a.answerOptionId) ?? 0) + 1);
     if (a.textValue) entry.textCount += 1;
 
     if (month) {
@@ -187,7 +192,8 @@ export async function publicDashboardQuestions() {
         entry.months.set(month, m);
       }
       m.total += 1;
-      if (a.answerOptionId) m.options.set(a.answerOptionId, (m.options.get(a.answerOptionId) ?? 0) + 1);
+      if (a.answerOptionId)
+        m.options.set(a.answerOptionId, (m.options.get(a.answerOptionId) ?? 0) + 1);
     }
   }
 
@@ -197,7 +203,12 @@ export async function publicDashboardQuestions() {
     periodId: period.id,
     months,
     questions: questions.map((q) => {
-      const stat = byQuestion.get(q.id) ?? { total: 0, options: new Map(), textCount: 0, months: new Map() };
+      const stat = byQuestion.get(q.id) ?? {
+        total: 0,
+        options: new Map(),
+        textCount: 0,
+        months: new Map(),
+      };
       return {
         id: q.id,
         code: q.code,

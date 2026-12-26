@@ -14,3 +14,4 @@ coverage/
 apps/api/prisma/*.db
 apps/web/dist/
 tmp/
+backups/

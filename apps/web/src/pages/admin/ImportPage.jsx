@@ -12,7 +12,7 @@ import { Card, CardBody } from '../../components/ui/Card';
 import { Table, TH, TD, TR } from '../../components/ui/Table';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
-import { Field, Input } from '../../components/ui/Field';
+import { Field, Input, Select } from '../../components/ui/Field';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States';
 import { formatDateTime } from '../../lib/format';
 
@@ -38,20 +38,28 @@ export default function ImportPage() {
   const queryClient = useQueryClient();
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
+  // Manual column mapping for workbook headers whose wording changed: normalizedHeader → questionId
+  const [mappings, setMappings] = useState({});
 
   const previewMutation = useMutation({
     mutationFn: previewImport,
-    onSuccess: (data) => setPreview(data),
+    onSuccess: (res) => {
+      setPreview(res?.data ?? null);
+      setMappings({});
+    },
   });
 
   const commitMutation = useMutation({
     mutationFn: commitImport,
     onSuccess: (data) => {
       setPreview(null);
+      setMappings({});
       queryClient.invalidateQueries({ queryKey: ['admin', 'import-batches'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'responses'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'questionnaires'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'periods'] });
+      queryClient.invalidateQueries({ queryKey: ['public'] });
+      queryClient.invalidateQueries({ queryKey: ['survey'] });
       return data;
     },
   });
@@ -68,7 +76,10 @@ export default function ImportPage() {
   });
 
   const batches = batchesQuery.data?.data ?? [];
-  const commitResult = commitMutation.data;
+  const commitResult = commitMutation.data?.data;
+  const unmappedColumns = (preview?.mappedQuestions ?? []).filter(
+    (m) => !m.isTimestamp && !m.question && !m.willCreate && !mappings[m.normalized],
+  );
 
   return (
     <div>
@@ -158,13 +169,17 @@ export default function ImportPage() {
                 </p>
               </div>
               <Button
-                onClick={() => commitMutation.mutate({ file, bootstrap: !!preview.bootstrap })}
+                onClick={() =>
+                  commitMutation.mutate({ file, bootstrap: !!preview.bootstrap, mappings })
+                }
                 loading={commitMutation.isPending}
                 disabled={!preview || commitMutation.isPending}
                 className="w-full sm:w-auto"
               >
                 <Upload aria-hidden="true" className="size-4" />
-                {preview.bootstrap ? `Buat soal & impor (${preview.validRows ?? 0} baris)` : `Impor (${preview.validRows ?? 0} baris)`}
+                {preview.bootstrap
+                  ? `Buat soal & impor (${preview.validRows ?? 0} baris)`
+                  : `Impor (${preview.validRows ?? 0} baris)`}
               </Button>
             </div>
 
@@ -185,7 +200,20 @@ export default function ImportPage() {
                 role="status"
                 className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
               >
-                Belum ada periode survei aktif. Impor ini akan <strong>membuat kuesioner, soal, opsi jawaban, dan periode aktif</strong> otomatis dari kolom file Excel, lalu mengimpor jawabannya.
+                Belum ada periode survei aktif. Impor ini akan{' '}
+                <strong>membuat kuesioner, soal, opsi jawaban, dan periode aktif</strong> otomatis
+                dari kolom file Excel, lalu mengimpor jawabannya.
+              </div>
+            )}
+
+            {unmappedColumns.length > 0 && (
+              <div
+                role="status"
+                className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+              >
+                {unmappedColumns.length} kolom belum dipetakan ke soal. Pilih soal yang sesuai di
+                kolom <strong>Pemetaan</strong> bila redaksi kolom berubah; jika dibiarkan, jawaban
+                pada kolom tersebut diabaikan.
               </div>
             )}
 
@@ -196,35 +224,80 @@ export default function ImportPage() {
                   <TR>
                     <TH>Kolom workbook</TH>
                     <TH>Soal</TH>
+                    <TH>Pemetaan</TH>
                   </TR>
                 </thead>
                 <tbody>
-                  {(preview.mappedQuestions ?? []).map((m, i) => (
-                    <TR key={i}>
-                      <TD className="max-w-xs truncate" title={m.header}>
-                        {m.header || <span className="text-muted">(waktu)</span>}
-                      </TD>
-                      <TD>
-                        {m.question ? (
-                          <span className="flex flex-wrap items-center gap-2">
-                            <span className="text-ink">{m.question.label}</span>
-                            <span className="text-xs text-muted">[{m.question.code}]</span>
-                            {m.willCreate && <Badge tone="warning">Akan dibuat</Badge>}
-                            {m.created && <Badge tone="success">Dibuat</Badge>}
-                            {m.question.type === 'SINGLE_CHOICE' && m.question.answerOptions?.length > 0 && (
-                              <span className="text-xs text-muted">
-                                ({m.question.answerOptions.length} opsi)
-                              </span>
-                            )}
-                          </span>
-                        ) : (
-                          <span className="text-muted">
-                            {m.isTimestamp ? '-' : 'Tidak ditemukan'}
-                          </span>
-                        )}
-                      </TD>
-                    </TR>
-                  ))}
+                  {(preview.mappedQuestions ?? []).map((m, i) => {
+                    const manualId = mappings[m.normalized] ?? '';
+                    const manualTarget = manualId
+                      ? (preview.availableQuestions ?? []).find((q) => q.id === manualId)
+                      : null;
+                    const shownQuestion = m.question ?? manualTarget;
+                    const isManual =
+                      m.matchedBy === 'mapping' || (!m.question && Boolean(manualTarget));
+                    return (
+                      <TR key={i}>
+                        <TD className="max-w-xs truncate" title={m.header}>
+                          {m.header || <span className="text-muted">(waktu)</span>}
+                        </TD>
+                        <TD>
+                          {shownQuestion ? (
+                            <span className="flex flex-wrap items-center gap-2">
+                              <span className="text-ink">{shownQuestion.label}</span>
+                              <span className="text-xs text-muted">[{shownQuestion.code}]</span>
+                              {m.willCreate && <Badge tone="warning">Akan dibuat</Badge>}
+                              {m.created && <Badge tone="success">Dibuat</Badge>}
+                              {isManual && <Badge tone="info">Manual</Badge>}
+                              {shownQuestion.type === 'SINGLE_CHOICE' &&
+                                shownQuestion.answerOptions?.length > 0 && (
+                                  <span className="text-xs text-muted">
+                                    ({shownQuestion.answerOptions.length} opsi)
+                                  </span>
+                                )}
+                            </span>
+                          ) : (
+                            <span className="text-muted">
+                              {m.isTimestamp ? '-' : 'Tidak ditemukan'}
+                            </span>
+                          )}
+                        </TD>
+                        <TD>
+                          {m.isTimestamp ? (
+                            <span className="text-xs text-muted">Kolom waktu</span>
+                          ) : preview.bootstrap ? (
+                            <span className="text-xs text-muted">Dibuat otomatis</span>
+                          ) : (
+                            <Select
+                              aria-label={`Pemetaan kolom ${m.header}`}
+                              value={manualId}
+                              className="h-9 min-w-44 text-xs"
+                              onChange={(e) => {
+                                const value = e.target.value;
+                                setMappings((prev) => {
+                                  const next = { ...prev };
+                                  if (value) next[m.normalized] = value;
+                                  else delete next[m.normalized];
+                                  return next;
+                                });
+                              }}
+                            >
+                              <option value="">
+                                {m.question && m.matchedBy !== 'mapping'
+                                  ? `Otomatis: ${m.question.code}`
+                                  : '— Pilih soal —'}
+                              </option>
+                              {(preview.availableQuestions ?? []).map((q) => (
+                                <option key={q.id} value={q.id}>
+                                  {q.code} — {q.label}
+                                </option>
+                              ))}
+                            </Select>
+                          )}
+                        </TD>
+                      </TR>
+                    );
+                  })}
                 </tbody>
               </Table>
             </div>
@@ -261,7 +334,9 @@ export default function ImportPage() {
                 </p>
                 {commitResult.bootstrapped && (
                   <p className="mt-1 text-xs text-muted">
-                    Kuesioner, soal, dan periode <span className="font-medium">{commitResult.bootstrapped.periodCode}</span> dibuat otomatis dari file Excel.
+                    Kuesioner, soal, dan periode{' '}
+                    <span className="font-medium">{commitResult.bootstrapped.periodCode}</span>{' '}
+                    dibuat otomatis dari file Excel.
                   </p>
                 )}
               </div>

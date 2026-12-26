@@ -523,7 +523,7 @@ describe('admin response access', () => {
       state.viewerSession,
       state.viewerCsrf,
       'GET',
-      '/api/v1/admin/responses?pageSize=10',
+      `/api/v1/admin/responses?pageSize=10&periodId=${state.periodId}`,
     );
     expect(res.statusCode).toBe(200);
     const body = res.json();
@@ -583,7 +583,7 @@ describe('admin response access', () => {
       state.adminSession,
       state.adminCsrf,
       'GET',
-      '/api/v1/admin/responses/export?format=csv',
+      `/api/v1/admin/responses/export?format=csv&periodId=${state.periodId}`,
     );
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toContain('text/csv');
@@ -604,7 +604,7 @@ describe('admin response access', () => {
       state.adminSession,
       state.adminCsrf,
       'GET',
-      '/api/v1/admin/responses/export?format=xlsx',
+      `/api/v1/admin/responses/export?format=xlsx&periodId=${state.periodId}`,
     );
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toContain('spreadsheetml');

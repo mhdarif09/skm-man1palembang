@@ -50,14 +50,14 @@
 
 ### Admin — survey periods
 
-| Method | Path                                         | Notes                                     |
-| ------ | -------------------------------------------- | ----------------------------------------- |
-| GET    | `/api/v1/admin/surveys/periods`              | list + filter `status`                    |
-| POST   | `/api/v1/admin/surveys/periods`              | create (DRAFT)                            |
-| GET    | `/api/v1/admin/surveys/periods/:id`          | detail                                    |
-| PATCH  | `/api/v1/admin/surveys/periods/:id`          | edit (DRAFT only for dates/questionnaire) |
-| POST   | `/api/v1/admin/surveys/periods/:id/activate` | transactional single-active policy        |
-| POST   | `/api/v1/admin/surveys/periods/:id/close`    | closes period                             |
+| Method | Path                                 | Notes                                     |
+| ------ | ------------------------------------ | ----------------------------------------- |
+| GET    | `/api/v1/admin/periods`              | list + filter `status`, `search`          |
+| POST   | `/api/v1/admin/periods`              | create (DRAFT)                            |
+| GET    | `/api/v1/admin/periods/:id`          | detail                                    |
+| PATCH  | `/api/v1/admin/periods/:id`          | edit (DRAFT only for dates/questionnaire) |
+| POST   | `/api/v1/admin/periods/:id/activate` | transactional single-active policy        |
+| POST   | `/api/v1/admin/periods/:id/close`    | closes period                             |
 
 ### Admin — questionnaires
 
@@ -80,12 +80,11 @@
 
 ### Admin — responses
 
-| Method | Path                                  | Notes                                                                    |
-| ------ | ------------------------------------- | ------------------------------------------------------------------------ |
-| GET    | `/api/v1/admin/responses`             | pagination + filters: `periodId`, `from`, `to`, `search` (ref), `source` |
-| GET    | `/api/v1/admin/responses/:id`         | detail with answers (raw + score)                                        |
-| GET    | `/api/v1/admin/responses/export.xlsx` | streamed Excel                                                           |
-| GET    | `/api/v1/admin/responses/export.csv`  | streamed CSV                                                             |
+| Method | Path                             | Notes                                                                               |
+| ------ | -------------------------------- | ----------------------------------------------------------------------------------- |
+| GET    | `/api/v1/admin/responses`        | pagination + filters: `periodId`, `from`, `to`, `search` (ref), `source`            |
+| GET    | `/api/v1/admin/responses/:id`    | detail with answers (raw + score)                                                   |
+| GET    | `/api/v1/admin/responses/export` | streamed export; query `format=csv\|xlsx`, plus same filters as list; `X-Row-Count` |
 
 ### Admin — analytics (descriptive, NOT official IKM)
 
@@ -108,12 +107,19 @@
 
 ### Admin — imports & exports
 
-| Method | Path                                 | Notes                                                 |
-| ------ | ------------------------------------ | ----------------------------------------------------- |
-| POST   | `/api/v1/admin/imports/preview`      | upload → sheet detection + dry-run report (no writes) |
-| POST   | `/api/v1/admin/imports/commit`       | transactional import, creates `import_batches`        |
-| POST   | `/api/v1/admin/imports/:id/rollback` | removes batch responses, marks ROLLED_BACK            |
-| GET    | `/api/v1/admin/imports`              | batch history                                         |
+| Method | Path                                 | Notes                                                                                                                                                                                         |
+| ------ | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/api/v1/admin/imports/preview`      | multipart `file`; sheet detection + dry-run report (no writes); returns `mappedQuestions` + `availableQuestions`                                                                              |
+| POST   | `/api/v1/admin/imports/commit`       | multipart `file`; optional `mappings` JSON (`{ "<header>": questionId }`) + `bootstrap=true`; transactional, creates `import_batches`; duplicate rows skipped by timestamp+answer fingerprint |
+| POST   | `/api/v1/admin/imports/:id/rollback` | removes batch responses, marks ROLLED_BACK                                                                                                                                                    |
+| GET    | `/api/v1/admin/imports`              | batch history (`page`, `pageSize`, `status`)                                                                                                                                                  |
+
+Import rules: main sheet only; headers are matched verbatim (normalized) to non-archived questions
+of the period's PUBLISHED version. If a workbook header wording changed, an explicit admin mapping
+wins over automatic matching and is validated against questions in that version
+(`IMPORT_MAPPING_INVALID` on unknown ids/format). `bootstrap=true` is only allowed when no period
+is active and creates the questionnaire/period structure from the workbook. Each commit stores its
+report including `matchedBy` (`label` | `mapping` | `created`).
 
 ### Admin — audit
 
@@ -123,14 +129,15 @@
 
 ### Public (no auth, rate-limited, cacheable)
 
-| Method | Path                                | Notes                                                                                           |
-| ------ | ----------------------------------- | ----------------------------------------------------------------------------------------------- |
-| GET    | `/api/v1/public/surveys/active`     | active period + full questionnaire payload (published version)                                  |
-| POST   | `/api/v1/public/surveys/responses`  | submit; validates against the **live version**; dedupe via fingerprint; returns `submissionRef` |
-| GET    | `/api/v1/public/dashboard/summary`  | totals, respondent count, index values (aggregated only)                                        |
-| GET    | `/api/v1/public/dashboard/trends`   | monthly/daily counts                                                                            |
-| GET    | `/api/v1/public/dashboard/elements` | per-element public averages                                                                     |
-| GET    | `/api/v1/public/dashboard/periods`  | completed periods list                                                                          |
+| Method | Path                                 | Notes                                                                                           |
+| ------ | ------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| GET    | `/api/v1/public/surveys/active`      | active period + full questionnaire payload (published version)                                  |
+| POST   | `/api/v1/public/surveys/responses`   | submit; validates against the **live version**; dedupe via fingerprint; returns `submissionRef` |
+| GET    | `/api/v1/public/dashboard/summary`   | active period, respondent count, descriptive average score (aggregated only)                    |
+| GET    | `/api/v1/public/dashboard/trends`    | monthly/daily response counts for active period (empty when no active period)                   |
+| GET    | `/api/v1/public/dashboard/elements`  | per-element public averages                                                                     |
+| GET    | `/api/v1/public/dashboard/periods`   | completed periods list                                                                          |
+| GET    | `/api/v1/public/dashboard/questions` | per-question answer distribution (options + monthly breakdown, aggregates only)                 |
 
 **Public payload guarantees:** no respondent identities, no raw response rows, no admin fields;
 aggregate values only; cached 60 s.
